@@ -62,6 +62,9 @@ RECOVER_FROM_DMG_TIME_S : float : 0.2;
 
 PARRY_FX_COLOR :: Vector4.{0.01,1,0.1, 1};
 
+MINE_COLOR : Vector4 : #run ColorF32FromRGBA8(204, 95, 12, 255);
+MINE_SIZE_PX :: 15;
+
 VEC3_DOWN :: Vector3.{0, -1, 0};
 VEC3_UP :: Vector3.{0, 1, 0};
 VEC3_LEFT :: Vector3.{-1, 0, 0};
@@ -161,7 +164,6 @@ WAVE_NEW_WAVE_COUNTDOWN :: 3.0;
 // Entities we need to keep a constant reference to
 g_debugMousePtrEntityId : u64 = 0;
 g_playerId : u64 = 0;
-g_bombHolderId : u64 = 0;
 
 g_isPaused := false;
 g_scoreBlendTimer : float = 0;
@@ -256,20 +258,19 @@ UpdateCollisionCache :: (p_entities: [] Entity) {
 DrawEntity :: (entity: *Entity) {
 // 	tracy.ZoneScoped();
 	entitySize := entity.shapeSize * entity.scaleFactor;
-	if (entity.shape == .Circle) {
+	if entity.shape == {
+		case .Circle;
 		DrawCircle(ToVec2(entity.position + g_cameraOffset), entitySize, entity.color);
-	}
-	else if (entity.shape == .Triangle) {
+		case .Triangle;
 		DrawTriangle(ToVec2(entity.position + g_cameraOffset), entitySize, entity.rotation, entity.color);
-	}
-	else if (entity.shape == .Square) {
+		case .Square;
 		DrawRect(ToVec2(entity.position + g_cameraOffset), Vector2.{entitySize, entitySize}, entity.color, entity.rotation);
-	}
-	else if (entity.shape == .GradientCircle) {
+		case .GradientCircle;
 		DrawGradientCircle(ToVec2(entity.position + g_cameraOffset), entitySize, entity.color);
-	}
-	else if (entity.shape == .Star) {
+		case .Star;
 		DrawStar(ToVec2(entity.position + g_cameraOffset), entitySize, entitySize * 0.3, color = entity.color);
+		case .Hexagon;
+		DrawHexagon(ToVec2(entity.position + g_cameraOffset), entitySize, entity.rotation, entity.color);
 	}
 }
 
@@ -873,7 +874,7 @@ DropBomb :: (position: Vector3) {
 	
 	g_timeScale = SLOW_TIME_SCALE;
 	g_restoreTimeScaleAfter = 1.5;
-	g_bombHolderId = AddEntity(entity);
+	AddEntity(entity);
 	MultiSoundPlayerPlay(*g_soundPlayer, g_explosionSfx);
 	AddChaos(CHAOS_PER_BOMB);
 }
@@ -986,6 +987,15 @@ HandleCollision :: (first: *Entity, second: *Entity) {
 		RemoveEntity(first);
 	}
 	if (first.type == .BombHolder && second.type == .Bullet) {
+		RemoveEntity(second);
+	}
+
+	if (first.type == .Mine && second.type == .Enemy) {
+		DropBomb(first.position);
+		RemoveEntity(first);
+	}
+	else if (second.type == .Mine && first.type == .Enemy) {
+		DropBomb(second.position);
 		RemoveEntity(second);
 	}
 
@@ -1201,7 +1211,7 @@ RotateVec2 :: (vec: Vector3, degrees: float) -> Vector3 {
 
 OnDamaged :: (entity: *Entity, damageSrc: *Entity) -> bool {
 	parryDiff := g_currentTime - entity.parryPressedTime;
-	if (parryDiff <= SUCCESSFUL_PARRY_WINDOW_S) {
+	if (entity.id == g_playerId && parryDiff <= SUCCESSFUL_PARRY_WINDOW_S) {
 		// No damage will be applied!
 		direction := normalize(damageSrc.position - entity.position);
 		ShootBullet(entity.position, direction, PARRY_FX_COLOR, .Enemy, DEFAULT_BULLET_SPEED * 1.5);
@@ -1212,6 +1222,9 @@ OnDamaged :: (entity: *Entity, damageSrc: *Entity) -> bool {
 		PARRY_SCORE_BONUS :: 7;
 		IncreaseScore(PARRY_SCORE_BONUS);
 		AddChaos(CHAOS_PER_PARRY);
+		return false;
+	}
+	if (entity.flags & .HasShield) {
 		return false;
 	}
 	entity.cacheColor = entity.color;
@@ -1376,6 +1389,31 @@ UpdatePlayer :: (entity: *Entity, delta: float) {
 	}
 }
 
+MakeMineAt :: (position: Vector3) {
+	entity := Entity.{
+		position = position,
+		shape = .Hexagon,
+		color = MINE_COLOR,
+		shapeSize = MINE_SIZE_PX,
+		scaleFactor = 1.0,
+		collisionMask = .Enemy,
+		type = .Mine
+	};
+
+	AddEntity(entity);
+}
+
+DroppingSubsytem :: (entity: *Entity) {
+	if (RandChance(1, 10)) {
+		DropLoot(entity.position);
+	}
+
+	// Every 5 enemies I guess
+	if (g_augmentBits & .MineDropper && RandChance(2, 10)) {
+		MakeMineAt(entity.position);
+	}
+}
+
 HealthSystem :: (entity: *Entity, delta: float) {
 // 	tracy.ZoneScoped();
 	if (entity.type != .Enemy && entity.type != .Player) {
@@ -1387,9 +1425,7 @@ HealthSystem :: (entity: *Entity, delta: float) {
 			IncreaseScore(entity.scoreAmount);
             g_enemiesKilledThisWave += 1;
 
-			if (RandChance(1, 10)) {
-				DropLoot(entity.position);
-			}
+            DroppingSubsytem(entity);
 
 			if (g_augmentBits & .GetEmClose && RandChance(1, 2)) {
 				blackHole : Entity = .{

@@ -9,6 +9,9 @@ post_shader    : u32;
 quad_vao       : u32;
 quad_vbo       : u32;
 
+ColorF32FromRGBA8 :: (r: u8, g: u8, b: u8, a: u8 = 255) -> Vector4 {
+    return .{cast(float)r / 255.0, cast(float)g / 255.0, cast(float)b / 255.0, cast(float)a / 255.0};
+}
 
 DrawCircle :: (center: Vector2, radius: float, color: Vector4, segments: int = 16) {
     Simp.set_shader_for_color(true);
@@ -198,3 +201,29 @@ DrawTriangle :: (center: Vector2, size: float, angle: float, color: Vector4) {
     );
 }
 
+DrawHexagon :: (center: Vector2, radius: float, angle: float, color: Vector4) {
+    Simp.set_shader_for_color(true);
+
+    // Compute the 6 vertices once (60° apart), rotated by the angle
+    step := (2.0 * PI) / 6.0;
+    verts : [6] Vector2;
+    for i : 0..5 {
+        a := angle + step * cast(float) i;
+        verts[i] = .{
+            center.x + cos(a) * radius,
+            center.y + sin(a) * radius,
+        };
+    }
+
+    // Fan of 6 triangles: center + each pair of adjacent vertices
+    for i : 0..5 {
+        v0 := verts[i];
+        v1 := verts[(i + 1) % 6];
+        Simp.immediate_triangle(
+            .{center.x, center.y, 0},
+            .{v0.x, v0.y, 0},
+            .{v1.x, v1.y, 0},
+            color, color, color
+        );
+    }
+}

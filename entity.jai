@@ -1,6 +1,7 @@
 #import "Basic";
 #import "Math";
 
+// These can also be flags IG
 EEntityType :: enum u16 {
 	None;
 	Debug :: 1;
@@ -12,8 +13,9 @@ EEntityType :: enum u16 {
 	BombHolder :: 64;
 	Shield :: 128;
 	BlackHole :: 256;
+	Mine :: 512;
 
-	CollisionEnabledLayer :: Player | Enemy | Bullet | Pickup | BombHolder | Shield;
+	CollisionEnabledLayer :: Player | Enemy | Bullet | Pickup | BombHolder | Shield | Mine;
 }
 
 EShape :: enum u16 {
@@ -23,6 +25,7 @@ EShape :: enum u16 {
 	Square;
 	GradientCircle;
 	Star;
+	Hexagon;
 }
 
 EEffectState :: enum u16 {
@@ -48,7 +51,6 @@ EEntityFlags :: enum u16 {
 	PowerUpEndNumber :: 8; // Not an enum value, utility for ranges (increment by 1 when adding a power up)
 	DecreaseSizeOverLifeTime :: 256;
 	DamageAlliesOnExplosion :: 512;
-	
 }
 
 DEFAULT_COLLISION_MASK : EEntityType : .CollisionEnabledLayer;

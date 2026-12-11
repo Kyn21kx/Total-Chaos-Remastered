@@ -4,6 +4,8 @@ EAugment :: enum u16 {
     GetEmClose :: 2;
     VampireShot :: 4;
     Mosquitify :: 8;
+    MineDropper :: 16;
+    AutoShooter :: 32;
 }
 
 AugmentInfo :: struct {
@@ -11,7 +13,7 @@ AugmentInfo :: struct {
     desc: string;
 }
 
-AUGMENTS_INFO :: AugmentInfo.[.{"Chaos Chain", "Whenever a bullet hits an enemy, shoot an additional bullet to a nearby enemy"}, .{"Get 'em Close!", "Dead enemies have a chance to spawn a black hole zone for a period of time that sucks enemies in"}, .{"Vampire Shot", "Gain +10% of the damage you inflict back as health"}, .{"Mosquitify", ""}];
+AUGMENTS_INFO :: AugmentInfo.[.{"Chaos Chain", "Whenever a bullet hits an enemy, shoot an additional bullet to a nearby enemy"}, .{"Get 'em Close!", "Dead enemies have a chance to spawn a black hole zone for a period of time that sucks enemies in"}, .{"Vampire Shot", "Gain +10% of the damage you inflict back as health"}, .{"Mosquitify", "Makes you small, fast and enables slow-mo on command (draining energy)"}, .{"Mine Dropper", "When enemies die, there's a small chance they'll drop bombs that explode on contact"}, .{"Auto Shooter", "Detects the closest enemy and shoots them automatically for a reduced damage percentage"}];
 
 
 AUGMENT_COUNT :: #run enum_names(EAugment).count - 1;
