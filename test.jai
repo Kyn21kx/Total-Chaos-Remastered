@@ -1601,7 +1601,7 @@ Update :: () {
     if (g_augmentPickActive) {
         UpdateAugmentPick(current_dt);
         DrawUI(current_dt);
-        DrawAugmentPick();
+        DrawAugmentPick(cast(float)g_currentTime);
         return;
     }
 
