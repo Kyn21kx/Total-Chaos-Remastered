@@ -83,9 +83,14 @@ DrawAugmentCardInfo :: (screenPos: Vector2, nameText: string, descText: string, 
     text_width := Simp.prepare_text(g_font, nameText);
     textPos := Vector2.{screenPos.x - text_width * 0.5, screenPos.y - 65.0 * scale};
     Simp.draw_prepared_text(g_font, xx textPos.x, xx textPos.y, .{0.24, 0.78, 0.53, 1});
+
+    alpha := clamp((scale - 1.0) / (CARD_HOVER_SCALE - 1.0), 0.0, 1.0);
+
+    if alpha < 0.01 return;
+
     text_width = Simp.prepare_text(g_font, descText);
     textPos = Vector2.{screenPos.x - text_width * 0.5, screenPos.y - (65.0 * 2.0) * scale};
-    Simp.draw_prepared_text(g_font, xx textPos.x, xx textPos.y, .{0.24, 0.78, 0.53, 0.90});
+    Simp.draw_prepared_text(g_font, xx textPos.x, xx textPos.y, .{0.24, 0.78, 0.53, alpha * 0.90});
 }
 
 
