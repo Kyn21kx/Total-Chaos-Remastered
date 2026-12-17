@@ -165,6 +165,8 @@ UpdateAugmentPick :: (delta: float) {
         if dist < closestDist {
             closestDist = dist;
             g_augmentPickHoverIndex = i;
+            //(cris): La idea es que se reproduzca UNA vez, no estoy muy seguro de como hacerlo
+            MultiSoundPlayerPlay(*g_soundPlayer, g_augmentHovering);
         }
     }
 
@@ -172,11 +174,16 @@ UpdateAugmentPick :: (delta: float) {
         targetScale : float = 1.0;
         if i == g_augmentPickHoverIndex targetScale = CARD_HOVER_SCALE;
         g_augmentPickHoverScale[i] += (targetScale - g_augmentPickHoverScale[i]) * delta * 8.0;
+        
+        
     }
 
     if g_augmentPickHoverIndex >= 0 && (g_inputStateThisFrame & .MousePressedLeft) {
         g_augmentPickSelected = g_augmentPickHoverIndex;
         g_augmentPickConfirmTimer = 0.5;
+
+        
+        MultiSoundPlayerPlay(*g_soundPlayer, g_augmentSelection);
         augmentBit := cast(EAugment)(1 << g_augmentPickOptions[g_augmentPickSelected]);
         g_augmentBits |= augmentBit;
     }

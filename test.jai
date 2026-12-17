@@ -133,6 +133,12 @@ g_music: s32;
 g_pauseMusic: s32;
 g_explosionSfx: s32;
 g_bulletSfx: s32;
+g_dmgReceived: s32;
+g_augmentSelection: s32;
+g_augmentHovering: s32;
+g_parry: s32;
+g_power_up: s32;
+
 
 g_enemySpawnTimer : float64 = 0;
 g_enemyCount: s32 = 0;
@@ -1033,9 +1039,11 @@ HandleCollision :: (first: *Entity, second: *Entity) {
 		
 		if (OnDamaged(first, second)) {
 			first.health -= second.damage;
+			
 			g_shakeStrength = 0.5;
 			g_additionalTexelOffset = 1.0;
 			g_restoreTexelOffsetAfter = 0.2;
+			MultiSoundPlayerPlayAndForget(*g_soundPlayer, g_dmgReceived);
 			for i : 0..6 {
 				BulletCollisionParticleVFX(second.position, RotateVec2(second.velocity, i * 60.0));
 			}
@@ -1054,7 +1062,7 @@ HandleCollision :: (first: *Entity, second: *Entity) {
 
 	if (first.type == .Pickup && second.type == .Player) {
 		if (AddPowerUps(first.flags, second)) {
-			// Do some sound effect
+			MultiSoundPlayerPlay(*g_soundPlayer, g_power_up);
 		}
 		RemoveEntity(first);
 	}
@@ -1222,6 +1230,7 @@ OnDamaged :: (entity: *Entity, damageSrc: *Entity) -> bool {
 		PARRY_SCORE_BONUS :: 7;
 		IncreaseScore(PARRY_SCORE_BONUS);
 		AddChaos(CHAOS_PER_PARRY);
+		MultiSoundPlayerPlay(*g_soundPlayer, g_parry);
 		return false;
 	}
 	if (entity.flags & .HasShield) {
@@ -1716,7 +1725,7 @@ InitResources :: () {
     path := path_strip_filename(get_path_of_running_executable());
     set_working_directory(path);
 
-    MultiSoundPlayerInit(*g_soundPlayer, 4);
+    MultiSoundPlayerInit(*g_soundPlayer, 8);
 
     g_music = MultiSoundPlayerLoadSoundFile(*g_soundPlayer, "assets/audio/Contact_Trimmed.wav", .MUSIC);
     if (g_music == -1) {
@@ -1733,13 +1742,45 @@ InitResources :: () {
     	exit(1);
     }
 
+	g_dmgReceived = MultiSoundPlayerLoadSoundFile(*g_soundPlayer, "assets/audio/Player_Damaged.wav", .MUSIC);
+	if (g_dmgReceived == -1){
+		exit(1);
+	}
+
+	g_augmentSelection = MultiSoundPlayerLoadSoundFile(*g_soundPlayer, "assets/audio/Augment_Selection.wav", .MUSIC);
+	if(g_augmentSelection == -1){
+		exit(1);
+	}
+
+	//(cris): Este sonido en particular no me convence 
+	g_parry = MultiSoundPlayerLoadSoundFile(*g_soundPlayer, "assets/audio/Parry.wav", .MUSIC);
+	if(g_augmentSelection == -1){
+		exit(1);
+	}
+	
+	g_augmentHovering = MultiSoundPlayerLoadSoundFile(*g_soundPlayer, "assets/audio/Augment_Hovering.wav", .MUSIC);
+	if(g_augmentSelection == -1){
+		exit(1);
+	}
+	
+	g_power_up = MultiSoundPlayerLoadSoundFile(*g_soundPlayer, "assets/audio/Power_Up.wav", .MUSIC);
+	if(g_augmentSelection == -1){
+		exit(1);
+	}
     // g_bulletSfx = MultiSoundPlayerLoadSoundFile(*g_soundPlayer, "assets/audio/Bullet.wav", .MUSIC);
     // if (g_bulletSfx == -1) {
     // 	exit(1);
     // }
+    
     MultiSoundPlayerSetRepeating(*g_soundPlayer, g_explosionSfx, false);
     // MultiSoundPlayerSetRepeating(*g_soundPlayer, g_bulletSfx, false);
 
+	MultiSoundPlayerSetRepeating(*g_soundPlayer, g_augmentSelection, false);
+	MultiSoundPlayerSetVolume(*g_soundPlayer, g_augmentSelection, 1.5);
+	
+	MultiSoundPlayerSetRepeating(*g_soundPlayer, g_dmgReceived, false);
+	MultiSoundPlayerSetVolume(*g_soundPlayer, g_dmgReceived, 1.5);
+	
     MultiSoundPlayerSetRepeating(*g_soundPlayer, g_music, true);
     MultiSoundPlayerSetVolume(*g_soundPlayer, g_music, 0.5);
     MultiSoundPlayerPlay(*g_soundPlayer, g_music);
