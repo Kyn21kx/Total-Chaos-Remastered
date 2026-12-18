@@ -26,6 +26,7 @@ g_augmentPickHoverScale: [3] float;
 g_augmentPickSelected: int = -1;
 g_augmentPickConfirmTimer: float;
 g_augmentPickRotation: float;
+g_previousPickHovered: int = -1;
 
 CARD_HOVER_SCALE :: 1.15;
 CARD_HOVER_RADIUS :: 140.0;
@@ -154,7 +155,8 @@ UpdateAugmentPick :: (delta: float) {
     proj := mat4_perspective(DEFAULT_CAMERA_3D.fov, cast(float)width / cast(float)height, DEFAULT_CAMERA_3D.near_clip, DEFAULT_CAMERA_3D.far_clip);
 
     vp := mat4_mul(proj, view);
-
+    g_previousPickHovered := g_augmentPickHoverIndex;
+    
     g_augmentPickHoverIndex = -1;
     closestDist := CARD_HOVER_RADIUS;
 
@@ -165,8 +167,6 @@ UpdateAugmentPick :: (delta: float) {
         if dist < closestDist {
             closestDist = dist;
             g_augmentPickHoverIndex = i;
-            //(cris): La idea es que se reproduzca UNA vez, no estoy muy seguro de como hacerlo
-            MultiSoundPlayerPlay(*g_soundPlayer, g_augmentHovering);
         }
     }
 
@@ -176,6 +176,10 @@ UpdateAugmentPick :: (delta: float) {
         g_augmentPickHoverScale[i] += (targetScale - g_augmentPickHoverScale[i]) * delta * 8.0;
         
         
+    }
+    
+    if g_augmentPickHoverIndex >= 0 && (g_augmentPickHoverIndex != g_previousPickHovered){
+        MultiSoundPlayerPlay(*g_soundPlayer, g_augmentHovering);
     }
 
     if g_augmentPickHoverIndex >= 0 && (g_inputStateThisFrame & .MousePressedLeft) {
