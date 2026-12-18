@@ -14,6 +14,7 @@
 #load "augments.jai";
 #load "spatial_grid.jai";
 #load "multi_sound.jai";
+#load "noise_utils.jai";
 
 SpawnPoint :: enum u8 {
 	Top;
@@ -66,6 +67,7 @@ MINE_COLOR : Vector4 : #run ColorF32FromRGBA8(204, 95, 12, 255);
 MINE_SIZE_PX :: 15;
 
 VEC3_DOWN :: Vector3.{0, -1, 0};
+VEC3_ONE :: Vector3.{1, 1, 1};
 VEC3_UP :: Vector3.{0, 1, 0};
 VEC3_LEFT :: Vector3.{-1, 0, 0};
 VEC3_RIGHT :: Vector3.{1, 0, 0};
@@ -1395,6 +1397,7 @@ UpdatePlayer :: (entity: *Entity, delta: float) {
 	if (entity.velocity != Vector3.{0, 0, 0}) {
 		// Draw a trail in a cone
 		ConeVFX(entity.position - (entity.velocity * 10), entity.velocity, delta);
+		print("Player pos: %\n", entity.position);
 	}
 }
 
@@ -1893,12 +1896,55 @@ InitGame :: () {
 	};
 
 	g_playerId = AddEntity(player);
+	// InitBackground();
 	
     g_waveNumber = 0;
     g_enemiesToKillThisWave = WAVE_BASE_ENEMIES_PER_WAVE;
     g_waveAnnouncementTimer = WAVE_NEW_WAVE_COUNTDOWN + WAVE_CLEAR_DISPLAY_TIME;
     g_newWaveAnnouncement = true;
     g_newWaveCountdownTimer = WAVE_NEW_WAVE_COUNTDOWN;
+}
+
+InitBackground :: () {
+	// Create a whole bunch of entities that will become stars
+	// For testing, we'll create a .rgb texture
+	texWidth :: 25;
+	texHeight:: 25;
+
+	// TColor :: struct {
+	// 	r: u8;
+	// 	g: u8;
+	// 	b: u8;
+	// }
+
+	// pixels : [texWidth * texHeight] TColor;
+
+	for iY : 0 ..texHeight - 1 {
+		for iX : 0 ..texWidth - 1 {
+			noise := FractalBrownianMotion(iX * 0.01, iY * 0.01, 2);
+			noise += 1.0;
+			noise /= 2.0;
+
+			if (noise <= 0.3) {
+				continue;
+			}
+			// Spawn a star entity
+			entity := Entity.{
+				type = .Background,
+				shape = .Star,
+				shapeSize = 10,
+				scaleFactor = noise,
+				color = .{1, 1, 1, noise},
+				velocity = VEC3_LEFT,
+				position = .{cast(float)(iX *(width)) / 100, cast(float)(iY * height) / 100, 0},
+				speed = 0.1
+			};
+			print("Spawned star at: (%, %)\n", entity.position.x, entity.position.y);
+			AddEntity(entity);
+		}
+	}
+
+	// write_entire_file("./noise.rgb", pixels.data, pixels.count * size_of(TColor));
 }
 
 main :: () {
