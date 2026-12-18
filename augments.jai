@@ -179,7 +179,7 @@ UpdateAugmentPick :: (delta: float) {
     }
     
     if g_augmentPickHoverIndex >= 0 && (g_augmentPickHoverIndex != g_previousPickHovered){
-        MultiSoundPlayerPlay(*g_soundPlayer, g_augmentHovering);
+        MultiSoundPlayerPlay(*g_soundPlayer, g_augmentHoveringSfx);
     }
 
     if g_augmentPickHoverIndex >= 0 && (g_inputStateThisFrame & .MousePressedLeft) {
@@ -187,7 +187,7 @@ UpdateAugmentPick :: (delta: float) {
         g_augmentPickConfirmTimer = 0.5;
 
         
-        MultiSoundPlayerPlay(*g_soundPlayer, g_augmentSelection);
+        MultiSoundPlayerPlay(*g_soundPlayer, g_augmentSelectionSfx);
         augmentBit := cast(EAugment)(1 << g_augmentPickOptions[g_augmentPickSelected]);
         g_augmentBits |= augmentBit;
     }
