@@ -26,21 +26,26 @@ g_augmentPickHoverScale: [3] float;
 g_augmentPickSelected: int = -1;
 g_augmentPickConfirmTimer: float;
 g_augmentPickRotation: float;
+g_previousPickHovered: int = -1;
 
 CARD_HOVER_SCALE :: 1.15;
 CARD_HOVER_RADIUS :: 140.0;
 CARD_ICON_SIZE_RADIUS :: 0.9;
 CARD_WORLD_Y :: 0.0;
+pulse: float = 0;
 
 GetCardWorldPos :: (index: int) -> Vector3 {
     offset := cast(float)(index - 1) * 2.8;
     return Vector3.{offset, CARD_WORLD_Y, 0};
 }
 
-GetCardColor :: (index: int) -> Vector4 {
-    if index == 0 return Vector4.{0.2, 0.5, 1.0, 1.0};
-    if index == 1 return Vector4.{0.2, 1.0, 0.5, 1.0};
-    return Vector4.{1.0, 0.4, 0.6, 1.0};
+//NOTE(cris): Uses the g_currentTime variable to change the color overtime
+GetCardColor :: (index: int, delta: float) -> Vector4 {
+    pulse:= .05 + .05 * cos(delta);
+    
+    if index == 0 return Vector4.{0.30 * pulse * 3.0, 0.5 * pulse, 1.0, 1.0};
+    if index == 1 return Vector4.{0.6 * pulse, 0.10, 0.4 * pulse * 3, 1.0};
+    return Vector4.{.67, 0.3 * pulse * 3, 0.33, 1.0};
 }
 
 ShouldStartAugmentPick :: () -> bool {
@@ -78,13 +83,19 @@ DrawAugmentCardGlow :: (screenPos: Vector2, color: Vector4, scale: float) {
 DrawAugmentCardInfo :: (screenPos: Vector2, nameText: string, descText: string, index: int, scale: float) {
     text_width := Simp.prepare_text(g_font, nameText);
     textPos := Vector2.{screenPos.x - text_width * 0.5, screenPos.y - 65.0 * scale};
-    Simp.draw_prepared_text(g_font, xx textPos.x, xx textPos.y, .{0, 0, 0, 1.0});
+    Simp.draw_prepared_text(g_font, xx textPos.x, xx textPos.y, .{0.24, 0.78, 0.53, 1});
+
+    alpha := clamp((scale - 1.0) / (CARD_HOVER_SCALE - 1.0), 0.0, 1.0);
+
+    if alpha < 0.01 return;
+
     text_width = Simp.prepare_text(g_font, descText);
     textPos = Vector2.{screenPos.x - text_width * 0.5, screenPos.y - (65.0 * 2.0) * scale};
-    Simp.draw_prepared_text(g_font, xx textPos.x, xx textPos.y, .{0, 0, 0, 1.0});
+    Simp.draw_prepared_text(g_font, xx textPos.x, xx textPos.y, .{0.24, 0.78, 0.53, alpha * 0.90});
 }
 
-DrawAugmentPick :: () {
+
+DrawAugmentPick :: (delta: float) {
     if !g_augmentPickActive return;
 
     view := mat4_look_at(DEFAULT_CAMERA_3D.position, DEFAULT_CAMERA_3D.target, DEFAULT_CAMERA_3D.up);
@@ -95,8 +106,8 @@ DrawAugmentPick :: () {
     for i : 0..2 {
         worldPos := GetCardWorldPos(i);
         screenPos := project_vertex(worldPos, vp, cast(float)width, cast(float)height);
-
-        color := GetCardColor(i);
+        
+        color := GetCardColor(i, delta);
 
         DrawAugmentCardGlow(screenPos, color, g_augmentPickHoverScale[i]);
 
@@ -144,7 +155,8 @@ UpdateAugmentPick :: (delta: float) {
     proj := mat4_perspective(DEFAULT_CAMERA_3D.fov, cast(float)width / cast(float)height, DEFAULT_CAMERA_3D.near_clip, DEFAULT_CAMERA_3D.far_clip);
 
     vp := mat4_mul(proj, view);
-
+    g_previousPickHovered := g_augmentPickHoverIndex;
+    
     g_augmentPickHoverIndex = -1;
     closestDist := CARD_HOVER_RADIUS;
 
@@ -162,11 +174,20 @@ UpdateAugmentPick :: (delta: float) {
         targetScale : float = 1.0;
         if i == g_augmentPickHoverIndex targetScale = CARD_HOVER_SCALE;
         g_augmentPickHoverScale[i] += (targetScale - g_augmentPickHoverScale[i]) * delta * 8.0;
+        
+        
+    }
+    
+    if g_augmentPickHoverIndex >= 0 && (g_augmentPickHoverIndex != g_previousPickHovered){
+        MultiSoundPlayerPlay(*g_soundPlayer, g_augmentHoveringSfx);
     }
 
     if g_augmentPickHoverIndex >= 0 && (g_inputStateThisFrame & .MousePressedLeft) {
         g_augmentPickSelected = g_augmentPickHoverIndex;
         g_augmentPickConfirmTimer = 0.5;
+
+        
+        MultiSoundPlayerPlay(*g_soundPlayer, g_augmentSelectionSfx);
         augmentBit := cast(EAugment)(1 << g_augmentPickOptions[g_augmentPickSelected]);
         g_augmentBits |= augmentBit;
     }
