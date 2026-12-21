@@ -12,6 +12,7 @@
 #load "queue.jai";
 #load "shapes3d.jai";
 #load "augments.jai";
+#load "progression.jai";
 #load "spatial_grid.jai";
 #load "multi_sound.jai";
 
@@ -399,7 +400,7 @@ DrawUI :: (delta: float) {
     text_width = Simp.prepare_text(g_font, killsText);
     Simp.draw_prepared_text(g_font, xx (width * 0.05), xx (height * 0.92), color);
     
-	healthText := tprint("Score: %", displayScore);
+	healthText := tprint("Score: %    Bank: %", displayScore, g_career.balance);
     text_width = Simp.prepare_text(g_font, healthText);
     Simp.draw_prepared_text(g_font, xx (width / 2), xx (height * 0.95), color);
 
@@ -431,45 +432,8 @@ DrawUI :: (delta: float) {
 	DrawPowerUpsUI();
  
     if (IsGameOver()) {
-	    text_width = Simp.prepare_text(g_font, "GAME OVER!");
-	    gameOverPos := Vector2.{xx (screenCenter.x - (text_width / 2)), screenCenter.y};
-	    Simp.draw_prepared_text(g_font, xx gameOverPos.x, xx gameOverPos.y, color);
-
-	    color = Vector4.{1, 1, 1, 1.0};
-
-	    restartPos := screenCenter;
-	    restartPos.y += VEC3_DOWN.y * (height * 0.1);
-	    restartPos.x += VEC3_LEFT.x * (width * 0.1);
-	    
-	    text_width = Simp.prepare_text(g_font, "[Restart]");
-	    disToRestart := magnitude(restartPos - g_mousePosition);
-	    if (disToRestart <= xx text_width) {
-	    	color = PARRY_FX_COLOR;
-	    	if (g_inputStateThisFrame & .MousePressedLeft) {
-	    		// Restart the game
-	    		InitGame();
-	    	}
-	    }
-	    Simp.draw_prepared_text(g_font, xx restartPos.x - (text_width / 2), xx restartPos.y, color);
-
-
-	    color = Vector4.{1, 1, 1, 1.0};
-	    quitPos := screenCenter;
-	    quitPos.y += VEC3_DOWN.y * (height * 0.1);
-	    quitPos.x += VEC3_RIGHT.x * (width * 0.1);
-	    
-	    disToQuit := magnitude(quitPos - g_mousePosition);
-	    if (disToQuit <= xx text_width) {
-	    	color = PARRY_FX_COLOR;
-	    	if (g_inputStateThisFrame & .MousePressedLeft) {
-	    		// Restart the game
-	    		g_shouldQuitGame = true;
-	    	}
-	    }
-	    text_width = Simp.prepare_text(g_font, "[Quit]");
-
-	    Simp.draw_prepared_text(g_font, xx quitPos.x - (text_width / 2), xx quitPos.y, color);
-    	return;
+        DrawCareer();
+        return;
     }
 
     if (g_isPaused) {
@@ -598,7 +562,7 @@ DrawHealthBar :: (entity: *Entity, delta: float) {
 
 }
 
-DrawChaosModeBar :: (delta: float) {
+UpdateChaosDecay :: (delta: float) {
 // 	tracy.ZoneScoped();
 	g_chaosPercentagePrev = g_chaosPercentage;
 	g_chaosDepleteTimer -= delta;
@@ -608,6 +572,9 @@ DrawChaosModeBar :: (delta: float) {
 	}
 	g_chaosPercentage = clamp(g_chaosPercentage, 0, 1);
 	g_chaosMultiplier = clamp(g_chaosMultiplier, 1, 100);
+}
+
+DrawChaosModeBar :: (delta: float) {
 
 	screenCenterPos := Vector2.{width * 0.75, height * 0.9};
 	barPos := screenCenterPos;
@@ -654,11 +621,11 @@ DrawStaminaBar :: (entity: *Entity, delta: float) {
 		g_staminaUnchangedTimer -= delta;
 	}
 
-	staminaDiff := DEFAULT_PLAYER_STAMINA - entity.stamina;
+	staminaDiff := MaxStamina() - entity.stamina;
 	if  staminaDiff > 0 {
-		entity.stamina +=  delta * STAMINA_PER_BULLET;
+		if !g_isPaused entity.stamina = min(MaxStamina(), entity.stamina + delta * RecoveryRate());
 		// start fading at X%
-		if (staminaDiff > DEFAULT_PLAYER_STAMINA * 0.2) {
+		if (staminaDiff > MaxStamina() * 0.2) {
 			g_staminaUnchangedTimer = STAMINA_FADE_THRESHOLD_TIME;
 		}
 	}
@@ -672,7 +639,7 @@ DrawStaminaBar :: (entity: *Entity, delta: float) {
     // Background (dark red)
     DrawRect(healthPos, Vector2.{barWidth, barHeight}, .{0.0, 0.0, 0.0, barAlpha});
 
-    healthPct := entity.stamina / DEFAULT_PLAYER_STAMINA;
+    healthPct := entity.stamina / MaxStamina();
     DrawRect(healthPos, Vector2.{barWidth * healthPct, barHeight}, .{1.0, 1.0, 0.0, barAlpha});
 }
 	
@@ -709,7 +676,7 @@ ShootBullet :: (position: Vector3, shootDir: Vector3, color: Vector4, collisionM
 		shape = .Circle,
 		shapeSize = DEFAULT_BULLET_SIZE_PX,
 		color = color,
-		damage = DEFAULT_BULLET_DAMAGE,
+		damage = ShotDamage(collisionMask),
 		velocity = shootDir,
 		initialLifetime = 3,
 		remainingLifetime = 3,
@@ -1006,7 +973,8 @@ HandleCollision :: (first: *Entity, second: *Entity) {
 	}
 
 	if (first.type == .Bullet && second.type == .Enemy) {
-		second.health -= first.damage;
+		hitDamage := first.damage;
+        second.health -= hitDamage;
 		// Again, we should probably address entity deletion some day
 		second.cacheVelocity = second.velocity;
 		second.velocity = first.velocity * 4;
@@ -1023,7 +991,8 @@ HandleCollision :: (first: *Entity, second: *Entity) {
 		}
 
 		if (g_augmentBits & .VampireShot) {
-			g_entities[g_playerId].health += first.damage * 0.2;
+			player := *g_entities[g_playerId];
+            if player.health > 0 player.health = min(player.originalHealth, player.health + hitDamage * 0.1);
 		}
 
 		for i : 0..6 {
@@ -1219,7 +1188,7 @@ RotateVec2 :: (vec: Vector3, degrees: float) -> Vector3 {
 
 OnDamaged :: (entity: *Entity, damageSrc: *Entity) -> bool {
 	parryDiff := g_currentTime - entity.parryPressedTime;
-	if (entity.id == g_playerId && parryDiff <= SUCCESSFUL_PARRY_WINDOW_S) {
+	if (entity.id == g_playerId && parryDiff <= ParryWindow()) {
 		// No damage will be applied!
 		direction := normalize(damageSrc.position - entity.position);
 		ShootBullet(entity.position, direction, PARRY_FX_COLOR, .Enemy, DEFAULT_BULLET_SPEED * 1.5);
@@ -1363,7 +1332,7 @@ UpdatePlayer :: (entity: *Entity, delta: float) {
 	for event : events_this_frame {
 
 		if event.type != .KEYBOARD || !event.key_pressed {
-        	break;
+            continue;
 	    }
 		if event.key_code == .MOUSE_BUTTON_RIGHT && entity.parryAnimTimer <= 0 {
 		}
@@ -1431,7 +1400,9 @@ HealthSystem :: (entity: *Entity, delta: float) {
 
 	if (entity.health <= 0) {
 		if (entity.type == .Enemy) {
-			IncreaseScore(entity.scoreAmount);
+			// Sample chaos before this kill adds to it. Positive halves round up.
+            chaosBonus := cast(int)(g_chaosMultiplier + 0.5);
+            IncreaseScore(cast(int)entity.scoreAmount + g_augmentsPicked + chaosBonus);
             g_enemiesKilledThisWave += 1;
 
             DroppingSubsytem(entity);
@@ -1514,7 +1485,7 @@ InputSystem :: () {
 		}
 
 		if event.type != .KEYBOARD || !event.key_pressed {
-        	break;
+            continue;
 	    }
 		
 		if (event.key_code == .MOUSE_BUTTON_LEFT) {
@@ -1603,18 +1574,24 @@ Update :: () {
 
 
 	InputSystem();
-	
-	UpdateCollisionCache(g_entities);
-    UpdateWaveSystem(current_dt);
+    if g_bankDone {
+        g_additionalTexelOffset = DEFAULT_TEXEL_OFFSET;
+        DrawCareer();
+        return;
+    }
+
+    UpdateCollisionCache(g_entities);
+    if !g_augmentPickActive && !IsGameOver() && !g_isPaused UpdateWaveSystem(current_dt);
 
     if (g_augmentPickActive) {
         UpdateAugmentPick(current_dt);
         DrawUI(current_dt);
-        DrawAugmentPick(cast(float)g_currentTime);
+        DrawAugmentPick(cast(float)now);
         return;
     }
 
-	RestoreTimeScaleSystem(cast(float)unscaledDelta);
+	if !g_isPaused && !IsGameOver() UpdateChaosDecay(current_dt);
+    RestoreTimeScaleSystem(cast(float)unscaledDelta);
 	RestoreTexelOffsetSystem(current_dt);
 
 
@@ -1672,7 +1649,6 @@ CreateEnemy :: (position: Vector3) -> Entity {
 	flags := EEntityFlags.None;
 	health := DEFAULT_ENEMY_HEALTH * GetCurrentWaveEnemyHealthMult();
 	speed := DEFAULT_ENEMY_SPEED * GetCurrentWaveEnemySpeedMult();
-    score := DEFAULT_ENEMY_SCORE + (g_waveNumber - 1) * 2;
     
 	if (RandChance(1, 7)) {
 		// Creates an AOE enemy
@@ -1695,7 +1671,7 @@ CreateEnemy :: (position: Vector3) -> Entity {
 		health = health,
 		originalHealth = health,
 		shootCooldownTimer = ENEMY_SHOOT_COOLDOWN_S,
-		scoreAmount = score,
+		scoreAmount = DEFAULT_ENEMY_SCORE,
 		flags = flags,
 		type = .Enemy
 	};
@@ -1835,6 +1811,16 @@ DrawFrameEnd :: () {
     Simp.immediate_quad(0, 0, xx g_windowWidth, xx g_windowHeight, Vector4.{1,1,1,1});
     Simp.immediate_flush();
 
+    // Avoid additive bloom on menus and rasterize labels at window resolution.
+    if g_augmentPickActive || g_bankDone {
+        GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA);
+        if g_augmentPickActive && g_windowWidth > 0 && g_windowHeight > 0 {
+            DrawPickerLabels();
+            Simp.immediate_flush();
+        }
+        return;
+    }
+
     // Bloom pass 2: vertical blur bloomTempPass → window (additive on top of scene)
     GL.glBlendFunc(GL.GL_ONE, GL.GL_ONE);
     Simp.set_shader_for_images(g_bloomTempPass);
@@ -1859,13 +1845,20 @@ InitGame :: () {
     g_newWaveAnnouncement = false;
     g_isPaused = false;
     g_score = 0;
+    g_prevScore = 0;
+    g_scoreBlendTimer = 0;
+    g_shopHover = -1;
+    g_bankDone = false;
+    g_enemyCount = 0;
     g_shakeTime = 0;
     g_shakeStrength = 0;
     g_cameraOffset = Vector3.{0, 0, 0};
     g_chaosMultiplier = 1;
     g_chaosPercentagePrev = 0;
+    g_chaosDepleteTimer = 0;
     g_chaosPercentage = 0;
     g_augmentBits = .None;
+    g_augmentsPicked = 0;
     g_augmentPickActive = false;
     SpatialClear(*g_spatialGrid);
 
@@ -1885,16 +1878,16 @@ InitGame :: () {
 		shape = .Triangle,
 		shapeSize = DEFAULT_PLAYER_SIZE_PX,
 		color = DEFAULT_PLAYER_COLOR,
-		health = DEFAULT_HEALTH * 10, // N hits
-		originalHealth = DEFAULT_HEALTH * 10, // N hits
+		health = MaxHP(),
+		originalHealth = MaxHP(),
 		speed = DEFAULT_PLAYER_SPEED,
-		stamina = DEFAULT_PLAYER_STAMINA,
+		stamina = MaxStamina(),
+        parryPressedTime = -1,
 		position = .{width / 2.0, height / 2.0, 0},
 	};
 
 	g_playerId = AddEntity(player);
 	
-    g_waveNumber = 0;
     g_enemiesToKillThisWave = WAVE_BASE_ENEMIES_PER_WAVE;
     g_waveAnnouncementTimer = WAVE_NEW_WAVE_COUNTDOWN + WAVE_CLEAR_DISPLAY_TIME;
     g_newWaveAnnouncement = true;
@@ -1907,6 +1900,7 @@ main :: () {
 
 	InitRenderingPipeline();
 	InitResources();
+    LoadCareer();
 	InitGame();
 
     while !g_shouldQuitGame {
