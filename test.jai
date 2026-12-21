@@ -1584,11 +1584,10 @@ UpdateWaveSystem :: (delta: float) {
 
 AutoShooterSystem :: (entity: *Entity, delta: float) {
 	// Follow by an offset
-	offset := Vector3.{0.5, 1, 0};
+	offset := Vector3.{10, 15, 0};
 	playerPos: Vector3 = (g_entities[g_playerId].position) + offset;
 	rawVec := playerPos - entity.position;
-	direction := normalize(rawVec);
-	entity.velocity = direction;
+	entity.position = lerp(entity.position, playerPos, delta * entity.speed);
 
 	// This is the shooting part, we avoid the query here if we're on cooldown
 	if (entity.shootCooldownTimer > 0) {
@@ -1612,7 +1611,7 @@ AutoShooterSystem :: (entity: *Entity, delta: float) {
 					// Now we suck them in
 					enemy : *Entity = *(g_entities[neighbor]);
 					// Direction
-					vDiff : Vector3 = entity.position - enemy.position;
+					vDiff : Vector3 = enemy.position - entity.position;
 					distanceToSqr := magnitude_sqr(vDiff);
 					// Our force needs to be proportional to the distance, and if we're close-ish to the center we can do a sudden stop
 					if (distanceToSqr < minDisSqr) {
@@ -1631,7 +1630,7 @@ AutoShooterSystem :: (entity: *Entity, delta: float) {
 		
 	dir : Vector3 = normalize_known_length(minVDiff, sqrt(minDisSqr));
 	// Shoot to a direction
-	ShootBullet(entity.position, dir, PLAYER_BULLET_COLOR, .Enemy | .Bullet, DEFAULT_BULLET_SPEED * 0.5, DEFAULT_BULLET_DAMAGE * 0.5);
+	ShootBullet(entity.position, dir, (PLAYER_BULLET_COLOR) * 0.5, .Enemy | .Bullet, DEFAULT_BULLET_SPEED * 0.5, DEFAULT_BULLET_DAMAGE * 0.5);
 }
 
 Update :: () {
@@ -1914,7 +1913,9 @@ InitGame :: () {
     g_chaosPercentagePrev = 0;
     g_chaosPercentage = 0;
     g_augmentBits = .None;
-    g_augmentPickActive = false;
+    // Change if we have the permanent upgrade
+	InitAugmentPick();
+    g_augmentPickActive = true;
     SpatialClear(*g_spatialGrid);
 
     // Initialize our entity storage
@@ -1998,11 +1999,12 @@ OnAugmentChosen :: (augment: EAugment) {
 		shooterEnt := Entity.{
 			type = .AutoShooter,
 			collisionMask = .None,
-			shape = .Star,
+			shape = .Square,
 			color = DEFAULT_PLAYER_COLOR,
-			rotationVelocity = 0.5,
-			shapeSize = 10,
+			rotationVelocity = 2,
+			shapeSize = 15,
 			scaleFactor = 1.0,
+			speed = 2.0,
 			position = g_entities[g_playerId].position
 		};
 		AddEntity(shooterEnt);

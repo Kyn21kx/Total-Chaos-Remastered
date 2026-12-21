@@ -51,7 +51,7 @@ GetCardColor :: (index: int, delta: float) -> Vector4 {
 }
 
 ShouldStartAugmentPick :: () -> bool {
-    return g_waveNumber % 3 == 0 && g_isWaveCleared && !g_augmentPickActive && g_waveAnnouncementTimer <= 0;
+    return g_waveNumber % 2 == 0 && g_isWaveCleared && !g_augmentPickActive && g_waveAnnouncementTimer <= 0;
 }
 
 InitAugmentPick :: () {
