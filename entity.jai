@@ -15,6 +15,7 @@ EEntityType :: enum u16 {
 	BlackHole :: 256;
 	Mine :: 512;
 	Background :: 1024;
+	AutoShooter :: 2048;
 	CollisionEnabledLayer :: Player | Enemy | Bullet | Pickup | BombHolder | Shield | Mine;
 }
 

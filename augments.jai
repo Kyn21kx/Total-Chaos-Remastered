@@ -34,6 +34,8 @@ CARD_ICON_SIZE_RADIUS :: 0.9;
 CARD_WORLD_Y :: 0.0;
 pulse: float = 0;
 
+g_OnAugmentSelected : (pickBit: EAugment);
+
 GetCardWorldPos :: (index: int) -> Vector3 {
     offset := cast(float)(index - 1) * 2.8;
     return Vector3.{offset, CARD_WORLD_Y, 0};
@@ -190,5 +192,7 @@ UpdateAugmentPick :: (delta: float) {
         MultiSoundPlayerPlay(*g_soundPlayer, g_augmentSelectionSfx);
         augmentBit := cast(EAugment)(1 << g_augmentPickOptions[g_augmentPickSelected]);
         g_augmentBits |= augmentBit;
+        g_OnAugmentSelected(augmentBit);
+
     }
 }

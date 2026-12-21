@@ -15,6 +15,7 @@
 #load "spatial_grid.jai";
 #load "multi_sound.jai";
 #load "noise_utils.jai";
+#load "math_utils.jai";
 
 SpawnPoint :: enum u8 {
 	Top;
@@ -89,6 +90,7 @@ ENTITY_MAX_COUNT : u64 : 2048;
 
 BLACK_HOLE_MAX_COUNT :: 10;
 BLACK_HOLE_FORCE :: 0.5;
+BLACK_HOLE_DIS :: 3.0;
 
 DEFAULT_TEXEL_OFFSET :: 0.15;
 
@@ -119,6 +121,8 @@ CHAOS_DEPLETE_SPEED :: 0.05;
 CHAOS_PENALTY_ON_DMG :: 0.1;
 
 CHAOS_MULT_PER_BULLET :: 0.01;
+
+AUTO_SHOOTER_COOLDOWN_S :: 0.5;
 
 g_chaosDepleteTimer: float = 0;
 g_chaosMultiplier: float = 1;
@@ -702,7 +706,7 @@ AngleBetween :: (a: Vector2, b: Vector2) -> float {
     return atan2((b.y - a.y) * DEG_TO_RAD, (b.x - a.x) * DEG_TO_RAD);
 }
 
-ShootBullet :: (position: Vector3, shootDir: Vector3, color: Vector4, collisionMask: EEntityType, speed: float = DEFAULT_BULLET_SPEED) {
+ShootBullet :: (position: Vector3, shootDir: Vector3, color: Vector4, collisionMask: EEntityType, speed: float = DEFAULT_BULLET_SPEED, damage: float = DEFAULT_BULLET_DAMAGE) {
 	bullet := Entity.{
 		type = .Bullet,
 		position = position,
@@ -711,7 +715,7 @@ ShootBullet :: (position: Vector3, shootDir: Vector3, color: Vector4, collisionM
 		shape = .Circle,
 		shapeSize = DEFAULT_BULLET_SIZE_PX,
 		color = color,
-		damage = DEFAULT_BULLET_DAMAGE,
+		damage = damage,
 		velocity = shootDir,
 		initialLifetime = 3,
 		remainingLifetime = 3,
@@ -1025,7 +1029,9 @@ HandleCollision :: (first: *Entity, second: *Entity) {
 		}
 
 		if (g_augmentBits & .VampireShot) {
-			g_entities[g_playerId].health += first.damage * 0.2;
+			originalHealth := g_entities[g_playerId].originalHealth;
+			healthRef := *(g_entities[g_playerId].health);
+			(<< healthRef) = clamp((<< healthRef) + (first.damage * 0.2), 0, originalHealth);
 		}
 
 		for i : 0..6 {
@@ -1200,25 +1206,6 @@ DebugEntities :: () {
 	g_entities[g_debugMousePtrEntityId].position = .{g_mousePosition.x, g_mousePosition.y, 0};
 }
 
-approximately_equal :: (a: Vector3, b: Vector3, epsilon: float = 0.0001) -> bool {
-    return abs(a.x - b.x) < epsilon && abs(a.y - b.y) < epsilon && abs(a.z - b.z) < epsilon;
-}
-
-magnitude :: (v: Vector2) -> float {
-    return sqrt(v.x * v.x + v.y * v.y);
-}
-
-magnitude :: (v: Vector3) -> float {
-    return sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
-}
-
-RotateVec2 :: (vec: Vector3, degrees: float) -> Vector3 {
-	length := magnitude(vec);
-	newX := vec.x * cos(degrees * DEG_TO_RAD) - vec.y * sin(degrees * DEG_TO_RAD);
-	newY := vec.x * sin(degrees * DEG_TO_RAD) - vec.y * cos(degrees * DEG_TO_RAD);
-	return Vector3.{newX, newY, vec.z};
-}
-
 OnDamaged :: (entity: *Entity, damageSrc: *Entity) -> bool {
 	parryDiff := g_currentTime - entity.parryPressedTime;
 	if (entity.id == g_playerId && parryDiff <= SUCCESSFUL_PARRY_WINDOW_S) {
@@ -1264,8 +1251,15 @@ BlackHoleSystem :: (entity: *Entity, delta: float) {
 					// Now we suck them in
 					enemy : *Entity = *(g_entities[neighbor]);
 					// Direction
-					dir : Vector3 = normalize(entity.position - enemy.position);
-					enemy.velocity += dir * BLACK_HOLE_FORCE;
+					vDiff : Vector3 = entity.position - enemy.position;
+					distanceToHole := magnitude(vDiff);
+					// Our force needs to be proportional to the distance, and if we're close-ish to the center we can do a sudden stop
+					if (distanceToHole >= BLACK_HOLE_DIS) {
+						continue;
+					}
+					dir : Vector3 = normalize_known_length(vDiff, distanceToHole);
+					// Just get the force needed for the object to go to our center of mass this frame
+					enemy.velocity += dir * distanceToHole;
 				}
 			}
 		}
@@ -1397,7 +1391,6 @@ UpdatePlayer :: (entity: *Entity, delta: float) {
 	if (entity.velocity != Vector3.{0, 0, 0}) {
 		// Draw a trail in a cone
 		ConeVFX(entity.position - (entity.velocity * 10), entity.velocity, delta);
-		print("Player pos: %\n", entity.position);
 	}
 }
 
@@ -1553,6 +1546,7 @@ FollowSystem :: (entity: *Entity) {
 	rawVec := playerPos - entity.position;
 	direction := normalize(rawVec);
 	entity.velocity = direction;
+	// Is this killing our cache? Yeah, probably, still better than OOP tho
 	if (entity.type == .Enemy && entity.flags & .ExplodeOnDeath) {
 		distanceToPlayer := magnitude(rawVec);
 		if (distanceToPlayer <= 200) {
@@ -1586,6 +1580,58 @@ UpdateWaveSystem :: (delta: float) {
             StartNewWave();
         }
     }
+}
+
+AutoShooterSystem :: (entity: *Entity, delta: float) {
+	// Follow by an offset
+	offset := Vector3.{0.5, 1, 0};
+	playerPos: Vector3 = (g_entities[g_playerId].position) + offset;
+	rawVec := playerPos - entity.position;
+	direction := normalize(rawVec);
+	entity.velocity = direction;
+
+	// This is the shooting part, we avoid the query here if we're on cooldown
+	if (entity.shootCooldownTimer > 0) {
+		entity.shootCooldownTimer -= delta;
+		return;
+	}
+
+	entity.shootCooldownTimer = AUTO_SHOOTER_COOLDOWN_S;
+
+	minDisSqr := FLOAT32_MAX;
+	minVDiff : Vector3;
+	// Detect any nearby enemies
+	cellIdx := SpatialGetCellIndex(entity.position);
+	for dx : -1 .. 1 {
+		for dy : -1.. 1 {
+			h : u64 = SpatialHashCell(.{ cast(s32)(cellIdx.x + dx), cast(s32)(cellIdx.y + dy), cast(s32)(cellIdx.z)});
+			entitiesAt : *[..]u64 = SpatialGetEntitiesAt(*g_spatialGrid, h);
+			if (entitiesAt != null) {
+				for neighbor : << entitiesAt {
+					if (g_entities[neighbor].type != .Enemy) continue;
+					// Now we suck them in
+					enemy : *Entity = *(g_entities[neighbor]);
+					// Direction
+					vDiff : Vector3 = entity.position - enemy.position;
+					distanceToSqr := magnitude_sqr(vDiff);
+					// Our force needs to be proportional to the distance, and if we're close-ish to the center we can do a sudden stop
+					if (distanceToSqr < minDisSqr) {
+						minDisSqr = distanceToSqr;
+						minVDiff = vDiff;
+						continue;
+					}
+				}
+			}
+		}
+	}
+
+	if (minDisSqr == FLOAT32_MAX) {
+		return;
+	}
+		
+	dir : Vector3 = normalize_known_length(minVDiff, sqrt(minDisSqr));
+	// Shoot to a direction
+	ShootBullet(entity.position, dir, PLAYER_BULLET_COLOR, .Enemy | .Bullet, DEFAULT_BULLET_SPEED * 0.5, DEFAULT_BULLET_DAMAGE * 0.5);
 }
 
 Update :: () {
@@ -1624,7 +1670,6 @@ Update :: () {
 	SpawnEntities(delta);
 	SpatialGridDebugDraw(*g_spatialGrid, g_cameraOffset, cast(float)width, cast(float)height);
 	for entity : g_entities {
-// 		tracy.ZoneScoped("Entity Iteration");
 		if (IsGameOver()) {
 			g_timeScale = 0.1;
 			g_additionalTexelOffset = 10.0;
@@ -1639,17 +1684,17 @@ Update :: () {
 		FadeEntityOverTime(*entity, delta);
 		DecreaseEntitySizeOverTime(*entity, delta);
 		
-		if (entity.type == .Player) {
+		if entity.type == {
+			case .Player;
 			UpdatePlayer(*entity, current_dt);
-		}
-		else if (entity.type == .BombHolder) {
+			case .BombHolder;
 			BombUpdate(*entity, current_dt);
-		}
-		else if (entity.type == .Shield) {
+			case .Shield;
 			(*entity).position = g_entities[g_playerId].position;
-		}
-		else if (entity.type == .BlackHole) {
+			case .BlackHole;
 			BlackHoleSystem(*entity, current_dt);
+			case .AutoShooter;
+			AutoShooterSystem(*entity, current_dt);
 		}
 		
 		FollowSystem(*entity);
@@ -1947,6 +1992,23 @@ InitBackground :: () {
 	// write_entire_file("./noise.rgb", pixels.data, pixels.count * size_of(TColor));
 }
 
+OnAugmentChosen :: (augment: EAugment) {
+	if augment == {
+		case .AutoShooter;
+		shooterEnt := Entity.{
+			type = .AutoShooter,
+			collisionMask = .None,
+			shape = .Star,
+			color = DEFAULT_PLAYER_COLOR,
+			rotationVelocity = 0.5,
+			shapeSize = 10,
+			scaleFactor = 1.0,
+			position = g_entities[g_playerId].position
+		};
+		AddEntity(shooterEnt);
+	}
+}
+
 main :: () {
 	last_time = seconds_since_init();	
 	g_window = create_window(window_name="TotalChaos Remastered", width=width, height=height);	
@@ -1954,6 +2016,7 @@ main :: () {
 	InitRenderingPipeline();
 	InitResources();
 	InitGame();
+	g_OnAugmentSelected = OnAugmentChosen;
 
     while !g_shouldQuitGame {
 //     	tracy.ZoneScoped("Main loop");
